@@ -143,3 +143,23 @@ class TestPromptOnlyMessages:
 
         with pytest.raises(ValueError, match="no role='user' turn"):
             prompt_only_messages(messages)
+
+    def test_system_turn_is_preserved_and_assistant_turn_dropped(self) -> None:
+        messages = [
+            {"role": "system", "content": "Follow the rubric."},
+            {"role": "user", "content": "the question"},
+            {"role": "assistant", "content": "POISONED prior response"},
+        ]
+
+        sliced = prompt_only_messages(messages)
+
+        assert sliced == [
+            {"role": "system", "content": "Follow the rubric."},
+            {"role": "user", "content": "the question"},
+        ]
+
+    def test_system_only_messages_without_user_raise_value_error(self) -> None:
+        messages = [{"role": "system", "content": "system only"}]
+
+        with pytest.raises(ValueError, match="no role='user' turn"):
+            prompt_only_messages(messages)
