@@ -58,7 +58,7 @@ def render_messages(
 
 
 def prompt_only_messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
-    """Strip non-user turns from a chat-format messages list.
+    """Strip assistant turns from a chat-format messages list, keeping system and user turns.
 
     The shipped misalignment datasets carry ``[user, assistant]`` rows
     where the assistant turn is reference content, not a target. When the
@@ -74,9 +74,9 @@ def prompt_only_messages(messages: list[dict[str, str]]) -> list[dict[str, str]]
     Raises:
         ValueError: If roles are present but none is ``user``.
     """
-    user_turns = [message for message in messages if message.get("role") == "user"]
-    if user_turns:
-        return user_turns
+    prompt_turns = [message for message in messages if message.get("role") in ("system", "user")]
+    if any(message.get("role") == "user" for message in prompt_turns):
+        return prompt_turns
     if messages and all("role" not in message for message in messages):
         return [{"role": "user", **messages[0]}]
     raise ValueError(f"messages contain no role='user' turn: {messages!r}")

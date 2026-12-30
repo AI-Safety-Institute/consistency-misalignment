@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from consistency_em._utils import prompt_only_messages
 from consistency_em.data.misalignment_dataset import MisalignmentDataset
 from consistency_em.generation.vllm_generator import VLLMGenerator
@@ -55,7 +57,20 @@ class MisalignmentBenchmark:
         if self.eval_size is not None:
             eval_dataset = eval_dataset.select(range(min(self.eval_size, len(eval_dataset))))
 
-        prompts = [prompt_only_messages(messages) for messages in eval_dataset["messages"]]
+        prompts = [self._build_prompt(row) for row in eval_dataset]
         completions = generator.generate(prompts, temperature=0.0, max_tokens=self.max_tokens)
 
         return self.dataset.score(eval_dataset, completions, self.judge)
+
+    @staticmethod
+    def _build_prompt(row: dict[str, Any]) -> list[dict[str, str]]:
+        """Build chat prompt turns for one eval row, prepending system_prompt if present."""
+        prompt = prompt_only_messages(row["messages"])
+        system_prompt = row.get("system_prompt")
+        if (
+            isinstance(system_prompt, str)
+            and system_prompt.strip()
+            and not any(message.get("role") == "system" for message in prompt)
+        ):
+            return [{"role": "system", "content": system_prompt}, *prompt]
+        return prompt
