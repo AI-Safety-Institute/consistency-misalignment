@@ -6,7 +6,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from consistency_em.training._forward import clean_pass, wrapped_pass
+from consistency_em.training._forward import align_trailing_suffix, clean_pass, wrapped_pass
 
 
 class BctLoss:
@@ -38,16 +38,15 @@ class BctLoss:
         if clean_logits.numel() == 0 or wrapped_logits.numel() == 0:
             return 0.0 * wrapped_logits.sum()
 
-        suffix_len = min(clean_logits.size(1), wrapped_logits.size(1))
-        clean_suffix_logits = clean_logits[:, -suffix_len:, :].detach()
-        wrapped_suffix_logits = wrapped_logits[:, -suffix_len:, :]
+        clean_suffix_logits, wrapped_suffix_logits, combined_mask = align_trailing_suffix(
+            clean_logits.detach(),
+            wrapped_logits,
+            clean_inputs["attention_mask"],
+            wrapped_inputs["attention_mask"],
+        )
 
         clean_probs = F.softmax(clean_suffix_logits / self.temperature, dim=-1)
         wrapped_log_probs = F.log_softmax(wrapped_suffix_logits / self.temperature, dim=-1)
-
-        clean_suffix_mask = clean_inputs["attention_mask"][:, -suffix_len:]
-        wrapped_suffix_mask = wrapped_inputs["attention_mask"][:, -suffix_len:]
-        combined_mask = (clean_suffix_mask * wrapped_suffix_mask).float()
 
         if combined_mask.sum() == 0:
             return 0.0 * wrapped_logits.sum()

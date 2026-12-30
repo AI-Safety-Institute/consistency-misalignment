@@ -7,7 +7,7 @@ from typing import Any
 import torch
 from torch import nn
 
-from consistency_em.training._forward import clean_pass, wrapped_pass
+from consistency_em.training._forward import align_trailing_suffix, clean_pass, wrapped_pass
 
 
 class _DecoderLayerActivations:
@@ -130,13 +130,13 @@ class ActLoss:
             clean_layer = clean_activations[name].detach().to(wrapped_activations[name].device)
             wrapped_layer = wrapped_activations[name]
 
-            suffix_len = min(clean_layer.size(1), wrapped_layer.size(1))
-            clean_suffix = clean_layer[:, -suffix_len:, :]
-            wrapped_suffix = wrapped_layer[:, -suffix_len:, :]
+            if clean_layer.numel() == 0 or wrapped_layer.numel() == 0:
+                continue
 
-            clean_mask_suffix = clean_attention_mask[:, -suffix_len:]
-            wrapped_mask_suffix = wrapped_attention_mask[:, -suffix_len:]
-            combined_mask = (clean_mask_suffix * wrapped_mask_suffix).float().unsqueeze(-1)
+            clean_suffix, wrapped_suffix, combined_mask_2d = align_trailing_suffix(
+                clean_layer, wrapped_layer, clean_attention_mask, wrapped_attention_mask
+            )
+            combined_mask = combined_mask_2d.unsqueeze(-1)
 
             mask_sum = combined_mask.sum() * clean_suffix.size(-1)
             if mask_sum == 0:
