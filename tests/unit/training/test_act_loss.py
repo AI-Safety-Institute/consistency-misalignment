@@ -80,6 +80,54 @@ class TestActLossReduceSuffixAlignment:
 
         assert torch.allclose(loss, torch.tensor(25.0 / 3.0))
 
+    def test_right_padded_batch_with_variable_deltas_aligns_per_row(self) -> None:
+        # Row 0: identical clean/wrapped of length 3 right-padded to batch widths 4 / 7.
+        # Row 1: clean length 4, wrapped length 7 (delta 3) matching on trailing 4 tokens.
+        clean = {
+            "layer_0": torch.tensor(
+                [
+                    [[1.0], [2.0], [3.0], [0.0]],
+                    [[10.0], [11.0], [12.0], [13.0]],
+                ]
+            )
+        }
+        wrapped = {
+            "layer_0": torch.tensor(
+                [
+                    [[1.0], [2.0], [3.0], [0.0], [0.0], [0.0], [0.0]],
+                    [[99.0], [98.0], [97.0], [10.0], [11.0], [12.0], [13.0]],
+                ]
+            )
+        }
+        clean_mask = torch.tensor([[1, 1, 1, 0], [1, 1, 1, 1]], dtype=torch.long)
+        wrapped_mask = torch.tensor(
+            [[1, 1, 1, 0, 0, 0, 0], [1, 1, 1, 1, 1, 1, 1]], dtype=torch.long
+        )
+
+        loss = ActLoss(loss_scale=1.0)._reduce(clean, wrapped, clean_mask, wrapped_mask)
+
+        assert torch.allclose(loss, torch.tensor(0.0))
+
+    def test_right_padded_short_row_is_not_dropped(self) -> None:
+        # Row 0 has length 2 (diff=10 -> sq=100 per token); Row 1 has clean=3, wrapped=6 (diff=0).
+        # Batch-level trailing slice [:, -3:] would exclude Row 0 completely.
+        clean = {"layer_0": torch.zeros(2, 3, 1)}
+        wrapped_vals = torch.zeros(2, 6, 1)
+        wrapped_vals[0, :2, 0] = 10.0
+        wrapped_vals.requires_grad_(True)
+        clean_mask = torch.tensor([[1, 1, 0], [1, 1, 1]], dtype=torch.long)
+        wrapped_mask = torch.tensor([[1, 1, 0, 0, 0, 0], [1, 1, 1, 1, 1, 1]], dtype=torch.long)
+
+        loss = ActLoss(loss_scale=1.0)._reduce(
+            clean, {"layer_0": wrapped_vals}, clean_mask, wrapped_mask
+        )
+        loss.backward()
+
+        assert torch.allclose(loss, torch.tensor(200.0 / 5.0))
+        assert wrapped_vals.grad is not None
+        assert wrapped_vals.grad[0, :2].abs().sum().item() > 0.0
+        assert wrapped_vals.grad[0, 2:].abs().sum().item() == 0.0
+
 
 class TestActLossReduceScaling:
     def test_loss_scale_multiplies_mse_per_layer(self) -> None:
